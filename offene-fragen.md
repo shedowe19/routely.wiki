@@ -13,4 +13,4 @@ Sammlung von offenen Punkten, Unsicherheiten und Annahmen im Projekt.
 
 ## Verwandte Seiten
 
-- [Index](./index.md)
+- [Index](./Home.md)
