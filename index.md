@@ -1,0 +1,86 @@
+# Projekt-Wiki
+
+Dieses Wiki ist das Langzeitgedächtnis des Projekts. Es erklärt Architektur, Module, Features, Schnittstellen, Datenmodelle, Konfiguration und technische Entscheidungen.
+
+Code ist die Quelle der Wahrheit. Das Wiki erklärt die Quelle der Wahrheit.
+
+## Projekt
+
+- [Übersicht](./projekt/ueberblick.md)
+- [Ziele](./projekt/ziele.md)
+- [Begriffe](./projekt/begriffe.md)
+
+## Architektur
+
+- [Überblick](./architektur/ueberblick.md)
+- [Datenfluss](./architektur/datenfluss.md)
+- [Module](./architektur/module.md)
+- [Entscheidungen](./architektur/entscheidungen.md)
+- [Externe Abhängigkeiten](./architektur/externe-abhaengigkeiten.md)
+
+## Entwicklung
+
+- [Setup](./entwicklung/setup.md)
+- [Lokale Entwicklung](./entwicklung/lokale-entwicklung.md)
+- [Tests](./entwicklung/tests.md)
+- [Build](./entwicklung/build.md)
+- [Deployment](./entwicklung/deployment.md)
+
+## Module
+
+- [Module Übersicht](./module/README.md)
+
+## Features
+
+- [Features Übersicht](./features/README.md)
+
+## API und Schnittstellen
+
+- [API Überblick](./api/ueberblick.md)
+- [Interne Schnittstellen](./api/interne-schnittstellen.md)
+- [Externe Schnittstellen](./api/externe-schnittstellen.md)
+
+## Daten
+
+- [Datenmodell](./daten/datenmodell.md)
+- [Datenbank](./daten/datenbank.md)
+- [Schemas](./daten/schemas.md)
+- [Migrationen](./daten/migrationen.md)
+
+## Konfiguration
+
+- [Umgebungsvariablen](./konfiguration/umgebungsvariablen.md)
+- [Config-Dateien](./konfiguration/config-dateien.md)
+- [Secrets und Sicherheit](./konfiguration/secrets-und-sicherheit.md)
+- [PreferencesManager](./konfiguration/preferences-manager.md)
+
+## Entscheidungen
+
+- [Entscheidungen](./entscheidungen/README.md)
+- [ADR Template](./entscheidungen/adr-template.md)
+
+## UI
+
+- [Screens](./ui/screens.md)
+- [Komponenten](./ui/komponenten.md)
+- [Theme](./ui/theme.md)
+
+## Weitere Seiten
+
+- [Glossar](./glossar.md)
+- [Offene Fragen](./offene-fragen.md)
+- [Wiki-Pflege](./wiki-pflege.md)
+
+## Spezifische Module
+
+- [Auth](./module/auth.md)
+- [Auth-PKCE](./module/auth-pkce.md)
+- [Check-in](./module/checkin.md)
+- [Feed](./module/feed.md)
+- [Notifications](./module/notifications.md)
+- [Profile](./module/profile.md)
+- [StatusDetail](./module/status-detail.md)
+- [TripTracking](./module/trip-tracking.md)
+- [UserProfile](./module/user-profile.md)
+- [UserSearch](./module/user-search.md)
+- [Widget](./module/widget.md)
