@@ -40,6 +40,16 @@ Activity und Service lesen aktive ID und `AuthSession` gemeinsam über `tracking
 
 `TripTrackingService.onTimeout(startId, fgsType)` beendet die laufende Verarbeitung synchron, falls Android die Foreground-Zeitgrenze meldet. Jobs, Standortupdates, TTS, Audiofokus und WakeLock werden freigegeben; Kommando-/Fahrtgeneration und Service-Scope verhindern eine spätere Veröffentlichung aus bereits wartenden Starts. Live-Zustand und Widget werden zurückgesetzt, aktive Status-ID und Fahrtcache dagegen für einen späteren sichtbaren Wiederanlauf erhalten. Der Callback wartet weder auf Preference-Schreiben noch auf die letzte Ansage und bestätigt keine Zielankunft. Das reguläre Android-15-Budget von insgesamt sechs Hintergrundstunden je 24 Stunden für `dataSync` gilt erst bei `targetSdk >= 35`; die App hat derzeit `targetSdk = 34` und `compileSdk = 36`. Die Behandlung ist daher eine Absicherung für die ausdrücklich aktivierte Android-Kompatibilitätsgrenze oder ein späteres Target-Upgrade, kein Nachweis eines regulären Budgetabsturzes dieses Builds. Eine Akku-Ausnahme hebt dieses Budget nicht auf.
 
+## Speicherfehler und Wiederanlauf
+
+`TripTrackingService` und `RideRecognitionService` beobachten den gemeinsamen Speicherzustand. Sobald ein laufender Zugriff erneut geprüft wird oder als IO-Fehler beziehungsweise beschädigter Speicher feststeht, beendet eine gemeinsame einmalige Fehlergrenze die Verarbeitung im RAM. Eine noch laufende suspendierende Lese-/Schreibaktion mit typisiertem Speicherfehler erreicht dieselbe Grenze; sie wird nicht als Netzfehler oder fehlender Fahrtcache behandelt. Abbruch bleibt Abbruch, andere Programmierfehler werden nicht als Speicherproblem verschluckt.
+
+Die Begleitung gibt GPS, TTS, Audiofokus, Foreground-Anzeige und WakeLock frei und invalidiert wartende Starts. Sie liest oder schreibt im Fehlerpfad keine Preferences: aktive Status-ID und Fahrtcache bleiben erhalten. Die Fahrterkennung beendet ihre Suche ohne den gespeicherten Opt-in zu löschen. Das Widget zeigt `Begleitung pausiert – App öffnen`; auch das spätere `onDestroy` ersetzt diesen Hinweis nicht durch eine scheinbar fehlende aktive Fahrt.
+
+Beide Services stellen `storagePauseInProgress` bis zum abgeschlossenen `onDestroy` bereit. Die sichtbare Activity wartet auf diese Grenze und einen erneut bestätigten Speicherzustand, liest die Konfiguration frisch und kann dann dieselbe erhaltene Fahrt wieder starten. Eine wieder lesbare Datei allein reaktiviert keine alte Servicegeneration. Beschädigtes Fahrtcache-JSON bleibt ein eigener Fall: es wird verworfen und über den normalen Fahrtabruf ersetzt, ohne Zugangsdaten zurückzusetzen. `getTrackingState()` liegt außerhalb des JSON-Fehlerfangs, sodass ein Dateizugriffsfehler nicht als ungültiger JSON-Cache erscheint.
+
+`StorageRecoveryServiceBoundaryTest` prüft einmalige Bereinigung bei konkurrierenden Fehlerquellen, Laden ohne falschen Stop, ausbleibende Wiederbelebung nach Recovery sowie unveränderte Weitergabe von Abbruch und anderen Fehlern. Tatsächliche Servicezustellung, Widgetdarstellung, GPS-/Audiofreigabe und Wiederanlauf auf einem Gerät bleiben praktische Prüfungen; diese Änderung behauptet keinen neuen Fahrt- oder Gerätetest. Der zentrale Wiederherstellungsvertrag steht unter [PreferencesManager](../konfiguration/preferences-manager.md#lese--und-schreibfehler).
+
 ## Display aus, CPU-WakeLock und Doze
 
 Der Foreground-Service allein hält die CPU nicht wach. Seit der Korrektur vom 06.10.2026 hält ausschließlich die bestätigte aktive Fahrt einen nicht referenzgezählten `PowerManager.PARTIAL_WAKE_LOCK` mit dem Tag `Routely:TripTracking`. Er wird nach erfolgreicher Foreground-Promotion und Abgleich der aktiven Status-ID angefordert, bereits vor einer möglichen Cache-Wiederherstellung. Das Display bleibt ausgeschaltet; es wird kein Screen-WakeLock verwendet.
@@ -258,6 +268,14 @@ Beim Beenden werden CPU-WakeLock-Erneuerung, Location-Callbacks, Polling und TTS
 ## Ungenaue Fixes bei Wiederverankerung
 
 G6 des [Nachreviews](../entwicklung/main-review-2026-10-06.md) ist korrigiert: Jede vom monotonen Clockadapter als neu gelieferte Standortbeobachtung erreicht die Stationsengine, auch bei unbrauchbarer Genauigkeit. Diese Beobachtung unterbricht den transienten Wiederverankerungsbeleg; sie erzeugt keine GPS-Zeitprognose. Alte, zu alte und wiederholte Providerwerte bleiben am Clockadapter ausgeschlossen. Reine Regressionen prüfen 80/150 Meter sowie NaN/unendliche Genauigkeit und die Wiederaufnahme mit einer neuen vollständigen Fixfolge. Android-Service-/FLP-Zustellung wurde damit nicht ausgeführt.
+
+## Prüfung der offenen Ansagefragen vom 03.11.2026
+
+Die Rathaus-/S28-Berichte sind weiterhin nicht durch einen aufgezeichneten Standort- und Audioverlauf rekonstruierbar. Die bereits korrigierte Logik ist konkret abgesichert: `StationTrackingEngineTest` und `GpsOrderedDepartureRegressionTest` behandeln frühe Übergabe bei nahen Halten, `StationTrackingJumpTest` unplausible Sprünge vor Fortschritt oder Ansagereservierung, und `TunnelGpsRecoveryTest` die Wiederverankerung nach mehreren verlorenen Halten. Die Einstiegsansage verlangt einen belegten Wartezustand vor der gültigen Abfahrt; die gemeinsame Zustellung prüft den Wartezustand auch beim späteren Versuch erneut.
+
+Für den verbleibenden Praxisnachweis sind zwei getrennte Fahrten beziehungsweise kontrollierte Sequenzen nötig: Maubisstraße → Rathaus etwa zwei Minuten vor Plan mit engem Haltabstand sowie S28 mit längerem Warten und einer konkurrierenden Änderungsansage unmittelbar vor Abfahrt. Aufzuzeichnen sind Zeit/Genauigkeit und Annahme jedes Fixes, aktueller Besuch, Ansagereservierung, tatsächlicher TTS-Start/-Abschluss und Bewegung beim Abfahrtsbeginn. Ein ausgebliebener Versuch darf erneut zugestellt werden; ein nach Verlassen der Wartephase überholter Einstiegsversuch muss ausbleiben.
+
+Display-aus-/Samsung-/Doze-, Audiofokus- und FLP-Wiederanlaufprüfungen bleiben davon getrennt. Ein bestandener Engine-Test belegt keinen Android-Lieferzeitpunkt; eine erzwungene Diagnose ohne physisches Gerät wurde nicht vorgetäuscht. Der [GPS-Fragenabgleich](./gps-zeiten.md#abgleich-der-offenen-praxisfragen-vom-03112026) beschreibt Tunnel, Quellenwechsel und ETA-Messung.
 
 ## Verwandte Seiten
 

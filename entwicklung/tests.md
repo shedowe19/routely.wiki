@@ -20,6 +20,98 @@ Dokumentiert, wie die App getestet wird.
 - Unit-Tests liegen unter `app/src/test`; Instrumentierungstests unter `app/src/androidTest` sind noch nicht vorhanden.
 - API-nahe Tests mit echten Tokens sind derzeit nicht als automatisierte Tests eingerichtet. Falls sie ergänzt werden, müssen Tokens lokal und nicht versioniert bereitgestellt werden.
 
+## API-Bestandsprüfung vom 03.11.2026
+
+- Routely-Prüfstand: `main` / `9b975497f2124d56e2336861d4213e6dae3d3ed2`. Der Quellbestand enthält 905 Kotlin-Testmethoden in 71 Testklassen; diese Zählung ersetzt keinen ausgeführten JUnit-Bericht.
+- Für genau diesen Commit sind der [API-Compatibility-Lauf 38074431518](https://github.com/shedowe19/routely/actions/runs/38074431518) und der [signierte Release-Lauf 38074500896](https://github.com/shedowe19/routely/actions/runs/38074500896) vom 10.10.2026 erfolgreich. Der offene Dokumentations-PR #40 ist ein separater historischer Validierungsnachtrag.
+- Während der Bestandsprüfung ausgeführt: `python -m unittest discover -s .github/tests -p test_release_guard.py`, alle 56 Offline-Releaseguardtests bestanden. Ein Android-Lauf war zunächst wegen fehlendem SDK 36 und Build Tools 35.0.0 nicht möglich; beide Komponenten wurden für die anschließende Umsetzung eingerichtet. Es fand kein Gerätetest statt.
+- Heute zusätzlich: 16 authentifizierte GET-Anfragen gegen Träwelling, alle HTTP 200. Geprüft wurden Strukturen und aktuelle Feldnamen, verschachtelte Stationen, UUID-Zuordnung von Einstieg/Ziel, Stopovers-Map, Fahrtdetails und GeoJSON-Polyline. Token und persönliche Antwortdaten wurden nicht gespeichert. Endpunktumfang, Upstream-SHA und Einzelbefunde stehen in der [API-Kompatibilität](../api/traewelling-kompatibilitaet.md#aktueller-abgleich-vom-03112026).
+- Keine schreibenden Liveaufrufe. Die ursprünglichen 27 Modell-Kompatibilitätstests und der Abfahrts-Routentest prüfen lokale Fixtures beziehungsweise Annotationen. Die unten beschriebenen neuen Repositorytests und der lesende CLI-Check ergänzen diesen historischen Prüfumfang.
+
+## Funktionsausbau und offene Fragen vom 03.11.2026
+
+Der anschließende Arbeitsstand ergänzt Betreiberanzeige, Sichtbarkeitsauswahl, Meldungsnavigation sowie gezielte Korrekturen der Refreshkoordination, Systemsettings-Fallbacks und Stopover-Deduplizierung. Die [Fragenprüfung](./offene-fragen-2026-11-03.md) trennt Code-/Quellbelege von weiter benötigten Geräte- und Fahrtprüfungen.
+
+### Wiederholbare lesende API-Prüfung
+
+- Aufruf: `python .github/scripts/check_api_readonly.py`; abweichende Instanz mit `--server https://example.org`.
+- Zugangsdaten ausschließlich extern über `TRAEWELLING_API_TOKEN` oder mit `--token-stdin` über Standardeingabe zuführen. Keine Tokens in Befehlsargumente, Dateien oder Versionskontrolle schreiben.
+- Der Check führt höchstens 16 GET-Anfragen aus. Er prüft aktuelle Auth-/Status-/Abfahrtsfelder und verschachtelte Stationen. Fehlende Stichproben bei gültigen leeren Listen werden ausdrücklich als `skipped` gemeldet; fehlerhafte Antworten als `failed`.
+- Keine Redirectweitergabe von Credentials; HTTPS-Serverprüfung, identifizierbare Clientkennung, 20 Sekunden je Anfrage und acht MiB Antwortgrenze. HTTP-/Parserfehler enthalten keine Rohantwort oder private Ziel-URL.
+- Der aktuelle CLI-Stand wurde live mit **16 passed, 0 failed, 0 skipped** geprüft. Das ist eine Momentaufnahme, kein fortlaufender Monitor und kein Schreibtest.
+- Offline: `python -B -m unittest discover -s .github/tests -p 'test_*.py'`, **66 Tests bestanden** (57 Releaseguards und neun API-Checktests). CI führt diese fiktiven Antworten aus und benötigt keinen Kontotoken.
+
+### Zusätzliche Android-Regressionen
+
+- Drei Betreiberfälle, zehn Meldungsziel-Fälle, vier Check-in- und vier Statuseditorfälle sichern die gewünschten Funktionen ab.
+- Vier Repositoryfälle prüfen aktuelle vollständige HTTP-409-Konflikte, ungültige Fehlerantworten, andere HTTP-Fehler und einen Sitzungswechsel während der Antwort.
+- Sechs Refreshfälle prüfen gemeinsame Rotation, unterschiedliche Sitzungen, verspätete ungültige Grants sowie Owner-/Waiter-Abbruch und anschließenden Retry.
+- Fünf Systemsettings-Fälle prüfen Zielprioritäten, API-Grenzen und vollständigen Fehlschlag; tatsächliche Android-Aktivitäten sind damit nicht ausgeführt.
+- Acht Deduplizierungsfälle prüfen ergänzende Zeiten/Gleise/Quellen, explizites `false`, UUID/Stationsmetadaten, Blank-Gleise und Besuchsgrenzen. Gegen die unveränderte Produktion scheiterten zunächst drei von sechs neuen Fällen; erst danach wurde der Merge korrigiert.
+
+Der abschließende lokale Lauf bestand am 03.11.2026 in **2 min 34 s**: **949 Android-Unit-Tests in 76 Klassen**, keine Fehlschläge, Fehler oder übersprungenen Fälle. Das sind 44 zusätzliche Regressionen gegenüber dem Ausgangsstand. Vollständiges Debug-Lint bestand mit **0 Fehlern und 55 Warnungen**, Release-Vital-Lint sowie Debug- und unsignierter Release-Build waren erfolgreich. Die vier Aufgaben wurden mit deaktiviertem Kotlin-Inkrementalmodus und ohne Buildcache ausgeführt; 108 Aufgaben, davon 26 ausgeführt und 82 unverändert aktuell. SHA-256 bestätigte während des Endlaufs unveränderte Inhalte aller 221 erfassten Quell-, Test-, Ressourcen- und Konfigurationsdateien. Die 65 Offlineprüfungen und der verschärfte lesende CLI-Lauf mit 16 Erfolgen bestanden ebenfalls. Unabhängige Reviews haben keine offenen blockierenden Befunde. Frühere Zwischenläufe und der vor der Korrektur bewusst rote Deduplizierungstest sind keine Endnachweise. Es fand kein Geräte-, TalkBack-, Fahrt- oder schreibender Live-API-Test statt.
+
+### GitHub-Nachweis für Release v1.10.0
+
+Die [CI 41662265145](https://github.com/shedowe19/routely/actions/runs/41662265145) für Commit `52dcc10a7327beccea89ebb0afd8aba3b21dc67e` bestand vollständig. Die heruntergeladenen JUnit-Berichte bestätigen **949 Tests in 76 Klassen**, null Fehler, Fehlschläge oder Skips; Debug-Lint bestätigt **0 Fehler und 55 Warnungen**. Der anschließend erfolgreiche [Signierworkflow 41664223463](https://github.com/shedowe19/routely/actions/runs/41664223463) baute und veröffentlichte `v1.10.0` mit Code `19` aus demselben Commit. Signatur-, Manifest-, Hash- und Claimprüfung der tatsächlichen veröffentlichten APK stehen unter [Deployment](./deployment.md#verifizierte-veröffentlichung-v1100). Dieser Nachweis ersetzt keine reale Geräte- oder Fahrtprüfung.
+
+## Jetzt-Zeitaktionen und rückwirkende Check-ins vom 03.11.2026
+
+Der lokale Gesamtstand auf Basis von `27ab1d5ca1d8731489e67ddf9efd005e426ec927` besteht **987 Android-Unit-Tests in 81 Klassen**, ohne Fehler, Fehlschläge oder übersprungene Fälle. Gegenüber v1.10.0 sind 38 Regressionen ergänzt:
+
+| Bereich | Fälle | Geprüftes Verhalten |
+| --- | --- | --- |
+| `NowTimeCorrectionTest` | 13 | Minutenpräzision, Zeitreihenfolge, manuelle/API-/Planzeit, gleichzeitige Aktionen, Status- und Sessiongrenzen |
+| `StatusTimeCommitRepositoryTest` | 5 | Bestätigte Statuskorrektur, Cleanup auch bei Abbruch oder leerem Erfolgsbody, kein Cleanup bei Ablehnung |
+| `CheckInDepartureSearchTest` | 8 | Jetzt-/Datumsabfrage, explizite Zeitzone, Sommerzeitlücke und doppelte Uhrzeit, Datum über Mitternacht |
+| `CheckInTrackingCompletionTest` | 8 | Aktivierung erst nach abschließender Zeitkorrektur, vergangene Fahrt als Historie, fehlende Zeit, Speicherkonflikt, Timeout und Abbruch |
+| `CheckInActivationPreferencesTest` | 4 | Atomare Aktivierung bei freiem/gleichem Status, Erhalt einer anderen aktiven Fahrt, Cache- und Sessiongrenzen |
+
+Der vollständige Lauf mit `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease -Pkotlin.incremental=false --no-build-cache` bestand in **3 min 5 s**. 108 Aufgaben: 32 ausgeführt, 76 unverändert aktuell. JUnit-XML wurde unabhängig gezählt; vollständiges Debug-Lint hat **0 Fehler und 55 Warnungen**. Release-Vital-Lint, Debug-APK und unsignierte Release-APK sind erfolgreich. Alle 230 vor dem Lauf eingefrorenen Quell-, Test-, Ressourcen- und Gradle-Dateien blieben per SHA-256 unverändert. Die Python-Releaseguards wurden für diese reinen Android-Zeitänderungen nicht erneut ausgeführt; der vorherige 65-Test-Nachweis bleibt dem vorherigen Stand zugeordnet.
+
+Eine ausschließlich lesende Live-Stichprobe umfasst sieben erfolgreiche GETs: Stationssuche Berlin Hbf, drei Abfahrtstafeln mit `when` und je eine zugehörige Fahrt. Für den 03.11.2026 um 08:00 UTC, den 02.11.2026 um 12:00 UTC und den 27.10.2026 um 12:00 UTC kamen 49, 48 beziehungsweise 50 Abfahrten am angefragten Datum sowie lesbare Fahrtverläufe zurück. Das belegt die drei Stichproben, keine allgemeine historische Verfügbarkeit. Es wurden keine Check-ins oder Zeitkorrekturen auf Träwelling geschrieben und keine Zugangsdaten oder persönlichen Antwortinhalte gespeichert.
+
+Das unabhängige Review hat keine offenen blockierenden Befunde. Dieser Stand wurde anschließend als v1.11.0 veröffentlicht; der genaue Nachweis folgt unten. Gerätebedienung, TalkBack, reale Fahrten und die sichtbare Serverbestätigung echter Zeitkorrekturen bleiben praktisch zu prüfen. Funktionsverträge: [Check-in](../module/checkin.md), [StatusDetail](../module/status-detail.md) und [Träwelling-Kompatibilität](../api/traewelling-kompatibilitaet.md).
+
+### GitHub-Nachweis für Release v1.11.0
+
+Die [CI 41669223966](https://github.com/shedowe19/routely/actions/runs/41669223966) für Commit `fc771e666d62e20f346542a81ee2c928246f0ec2` bestand vollständig. Die heruntergeladenen JUnit-Berichte bestätigen **987 Tests in 81 Klassen**, keine Fehler, Fehlschläge oder Skips; vollständiges Debug-Lint bestätigt **0 Fehler und 55 Warnungen**. Alle **65 Offlineprüfungen** wurden für diesen Commit erneut erfolgreich ausgeführt. Der frische Android-Gesamtlauf bestand in **4 min 57 s** mit allen 108 Aufgaben ausgeführt, einschließlich Debug- und unsigniertem Release-Build sowie Release-Vital-Lint.
+
+Der anschließend erfolgreiche [Signierworkflow 41670396027](https://github.com/shedowe19/routely/actions/runs/41670396027) baute und veröffentlichte `v1.11.0` mit Code `20` aus genau demselben Commit. Die tatsächlich heruntergeladene APK hat gültige v2-/v3-Signaturen mit unverändertem Zertifikat; Version, Commit, Tag, Codeclaim, Größe und Prüfsummen sind unabhängig geprüft. Vollständiger Nachweis unter [Deployment](./deployment.md#verifizierte-veröffentlichung-v1110). Keine reale Geräte-, Fahrt- oder schreibende Träwelling-Prüfung durch diese CI- und Artefaktkontrolle.
+
+## Storage-Recovery und native Zeitbearbeitung vom 03.11.2026
+
+Der lokale Ausbau nach v1.11.0 besteht **1.065 Android-Unit-Tests in 91 Klassen**, ohne Fehler, Fehlschläge oder übersprungene Fälle. 82 neue Fälle ergänzen die vorhandene Suite; neun Editor-/Abschlussfälle ersetzen die 13 bisherigen direkten Jetzt-Aktionsfälle. Damit steigt die Gesamtzahl gegenüber 987 um 78.
+
+| Bereich | Fälle | Nachweis |
+| --- | --- | --- |
+| `PreferenceStorageTest`, `PreferencesManagerStorageTest`, `PreferenceStorageFileTest` | 30 | Geteilter Owner, frische Getter, begrenzte IO-Retrys, letzte bestätigte Werte, Schreibprobe, aktuelle/alte Resetbestätigung, Cancellation-/Observerrennen und echte beschädigte Datei |
+| `StorageRecoveryPresentationTest`, `JourneyDateTimePresentationTest` | 19 | Kaltstart, Authhydration/Recoverygeneration, Servicewiederstart, lesbare lokale Zeit und Sommerzeitlücke/-überlappung |
+| `StorageRecoveryServiceBoundaryTest` | 6 | Einmalige nicht destruktive Pause, keine alte Wiederbelebung, Cancellation und unerwartete Fehler |
+| `StorageCommitRecoveryRepositoryTest`, `CheckInStorageCommitTest` | 16 | Angenommene POST-/PUT-/DELETE-Antworten, erhaltene Fahrt-ID, keine unprüfbare fremde Bereinigung, Cachepartitionen und kein automatisches Replay |
+| `StorageActionTest`, `StatusEditTimeValidationTest` | 11 | Abbruch vor Fehlerübernahme, kein wiederholter fachlicher Auftrag, endgültige Zeitreihenfolge und gelöschte Overrides |
+| `NowTimeCorrectionTest` | 9 Ersatzfälle | Jetzt ändert nur den Editorentwurf, Minutenpräzision, beide Zeiten vor Speichern korrigierbar, angenommener Abschluss und begrenztes Cleanup |
+
+Der finale Lauf `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease -Pkotlin.incremental=false --no-build-cache` bestand in **2 min 35 s**. 108 Aufgaben, davon 26 ausgeführt und 82 unverändert aktuell. Vollständiges Debug-Lint: **0 Fehler / 55 Warnungen**. Debug-APK, unsignierte Release-APK und Release-Vital-Lint sind erfolgreich. JUnit-XML und Lint-XML wurden unabhängig gezählt; alle 249 eingefrorenen Quell-, Test-, Ressourcen- und Gradle-Dateien blieben SHA-256-identisch.
+
+Der echte Dateitest nutzt unveränderte DataStore-Factory und Preferences-Serializer mit beschädigten Dateibytes. Die JVM-Fixture aktiviert den von Routely unterstützten SDK-26-NIO-Dateipfad, weil Androidstubs sonst SDK 0 liefern. Originalbytes bleiben vor Bestätigung identisch; nach bestätigtem Reset wird der erste Store vollständig geschlossen und dieselbe Datei frisch mit neuer Sitzungsrevision gelesen. Die Testfixture setzt den SDK-Wert auch bei Abbruch zurück. Das ersetzt keinen Android-Geräte-/Stromausfall-/Restorelauf.
+
+Zwischenläufe sind keine grünen Abschlussnachweise: Der erste Lauf hatte zwei neue Testfehler (SDK-0-/Windows-Legacyrename und zu strenge Exceptionidentität bei Coroutine-Stacktrace-Recovery). Die Dateidiagnose führte zusätzlich zu einer echten Produktkorrektur für unterdrückte IO-Schreibfehler beim Korruptionsersatz. Ein Korrekturlauf scheiterte am testlokalen JVM-Import; die reflektive Fixture bestand anschließend alle 30 Storagefälle. Ein weiterer Gesamtstand bestand bereits alle 1.065 Unit-Tests, scheiterte aber an `NonObservableLocale`. Die native Datumsanzeige verwendet nun die beobachtbare Compose-Locale; ausschließlich diese Produktdatei änderte sich vor dem oben dokumentierten grünen Endlauf.
+
+Die fünf Reviewachsen wurden unabhängig ohne verbleibende Produktbefunde abgeschlossen. Im beschriebenen lokalen Android-Lauf wurden die 65 Python-Offlineprüfungen nicht erneut ausgeführt; die anschließende CI führt sie wie unten belegt erneut erfolgreich aus. Der lokale Lauf führte keine realen Träwelling-Schreibanfragen, Geräte-/TalkBack-/Fahrtprüfung oder signierte Veröffentlichung aus. Funktionsverträge: [Storage-Recovery](../entscheidungen/2026-11-03-storage-recovery.md), [PreferencesManager](../konfiguration/preferences-manager.md), [Fahrtbearbeitung](../module/status-detail.md) und [Check-in](../module/checkin.md).
+
+### GitHub-Nachweis für Release v1.12.0
+
+Die [CI 41677528286](https://github.com/shedowe19/routely/actions/runs/41677528286) für Commit `94bf23cc13063195376a7e2fdcdc8596b740f8c4` bestand vollständig. Die heruntergeladenen JUnit-Berichte bestätigen **1.065 Tests in 91 Klassen**, keine Fehler, Fehlschläge oder Skips. Suiteattribute und tatsächliche Testcase-Elemente wurden unabhängig gezählt. Vollständiges Debug-Lint: **0 Fehler / 55 Warnungen**. Alle **65 Offlineprüfungen** wurden für diesen Commit erneut erfolgreich ausgeführt. Der frische Android-Gesamtlauf bestand in **5 min 1 s** mit allen 108 Aufgaben ausgeführt, einschließlich Debug- und unsigniertem Release-Build sowie Release-Vital-Lint. Alle 30 Storagefälle einschließlich der echten Datei-/Reopenprüfung sind auch unter Linux erfolgreich.
+
+Der [Signierworkflow 41678670414](https://github.com/shedowe19/routely/actions/runs/41678670414) veröffentlichte anschließend `v1.12.0` mit Code `21` aus genau demselben Commit. Seine 56 Releaseguardtests und Test-/Release-Build sind erfolgreich. Die tatsächliche öffentliche APK wurde heruntergeladen und unabhängig auf Manifest, v2-/v3-Signaturen, unverändertes Zertifikat, Größe, Hashes sowie Tag-/Claim-/Metadaten-/Workflowbindung geprüft; vollständiger Nachweis unter [Deployment](./deployment.md#verifizierte-veröffentlichung-v1120). Keine reale Geräte-, Restore-, Fahrt- oder schreibende Träwelling-Prüfung durch diese CI- und Artefaktkontrolle.
+
+### GitHub-Nachweis für Release v1.13.1
+
+Der [Signierworkflow 45601407537](https://github.com/shedowe19/routely/actions/runs/45601407537) veröffentlichte `v1.13.1` mit Code `23` aus Commit `099a5784c9909d7c7b2d962c4341662bc01d4a71`. Die lokale Suite bestand **1.076 Tests in 93 Klassen** ohne Fehler, Fehlschläge oder Skips; vollständiges Debug-Lint bestätigt **0 Fehler / 55 Warnungen**. Die **66 Offlineprüfungen** (57 Releaseguards und neun API-Checktests) bestanden. Der Workflowlauf benötigte **7 min 21 s** und bestand seine 57 Releaseguardtests sowie Test-/Release-Build. Die tatsächliche öffentliche APK wurde auf Manifest, v2-/v3-Signaturen, unverändertes Zertifikat, Größe, Hashes sowie Tag-/Claim-/Metadaten-/Workflowbindung geprüft; vollständiger Nachweis unter [Deployment](./deployment.md#verifizierte-veröffentlichung-v1131).
+
+Der Preflight für `v1.13.0` hatte Code `22` korrekt beansprucht, brach aber wegen einer kurzen GitHub-Ref-Unsichtbarkeit beim direkten Readback ab. Der Claim bleibt verbraucht; `v1.13.0` wurde nicht veröffentlicht. Der begrenzte Readback-Retry aus PR #46 ist durch einen Regressionstest abgesichert. Keine reale Geräte-, Restore-, Fahrt- oder schreibende Träwelling-Prüfung durch diese CI- und Artefaktkontrolle.
+
 ## Voraussetzungen
 
 - Lokale Gradle-Aufrufe benötigen JDK 17.
@@ -360,6 +452,20 @@ Der erste Lauf führte 839 Tests aus und hatte sechs Fehlschläge: Fünf neue sy
 Der abschließende vollständige Neuaufbau aus bereinigtem `app/build` bestand in **3 min 27 s**: **839 Tests in 65 Klassen**, null Fehlschläge, Fehler oder übersprungene Tests; vollständiges Debug-Lint **0 Fehler / 43 Warnungen**, Debug-APK und unsignierte Release-APK einschließlich Release-Vital-Lint. 108 ausführbare Tasks, davon 107 ausgeführt und eine unveränderte Generierungsaufgabe aktuell. Alle 207 eingefrorenen Quell-/Test-/Konfigurationsdateien blieben SHA256-identisch. Die unveränderten Offline-Python-Releaseguards bestanden separat **56 Tests**. Keine physische Geräteausführung oder signierte Veröffentlichung durch diesen Prüflauf.
 
 Die unabhängige Abschlussprüfung liest Produktivcode und alle 24 Regressionen einschließlich der Fixturekorrektur. Ein näherer, innerhalb seiner eigenen Form mehrdeutiger Weg wird vor einer früheren Kandidatenbindung geprüft und verwirft deren noch gültige Prognose. Die gemeinsame Prognose begründet keine historische Route. Reale GPS-Güte und aktueller Busfahrweg bleiben praktisch zu prüfen; Regeln und Abwägung stehen in der [ADR gemeinsamer SEV-Restweg](../entscheidungen/2026-10-07-sev-gemeinsamer-restweg.md).
+
+## Anonyme DBF-/IRIS-Livedaten vom 10.10.2026
+
+Die [DBF-Ergänzung](../api/live-datenquellen.md) benötigt für Offline-Regressionen keine Registrierung, Zugangsdaten oder echten API-Aufrufe. Eine gekürzte öffentliche Hannover-JSON-v3-Fixture liegt unter `app/src/test/resources/dbf/`; synthetische Fälle ergänzen Zeit-, Plattform-, Ausfall- und Fehlerzustände.
+
+- `DbfJsonParserTest` und `DbfMatcherTest`: 20 Fälle zu strengem v3-Vertrag, EVA/Zugnummer/Sollereignis, eindeutigen Besuchstreffern, verspäteten Fahrten über Mitternacht, Sommerzeit-Mehrdeutigkeit, unbekannter Echtzeit und atomaren Soll-/Ist-Gleisen.
+- `DbfRealtimeRepositoryTest`: 15 Fälle zu anonymen begrenzten Requests, `no_related=1`, separater Feldherkunft, verspäteten aktuellen Fahrten, gemeinsamem Cache und Singleflight, exakter 10/min- und EVA-1/min-Quote, langem `Retry-After`, alten HTTP-Metadaten, UTF-8-/Größengrenzen und Abschalten während eines Abrufs.
+- `PublicRealtimeSessionTest`: fünf Fälle zu Logout/erneutem Login, lokalen Zusatzdaten ohne Statuswrite, belegtem Clientabruf und vollständigem Revisions-Neuabruf bei konkurrierender Zeitkorrektur.
+- `StopRealtimeInfoTest` und `RealtimePresentationTest`: 19 Fälle zu Abrufalter, unbekannten/futuristischen Zeiten, Offlinewerten, restauriertem Cache, Soll-/Ist-Gleisvergleich und getrennter GPS-/manueller Herkunft.
+- Zwei neue `JourneyTimeResolverTest`-Fälle und fünf neue `TripChangeMonitorTest`-Fälle sichern Zeitquellen beziehungsweise Schutz vor falschen Verbesserungen, Gleiswechseln und Ausfallrücknahmen beim Quellenwechsel.
+
+Der [CI-Lauf 38072554976](https://github.com/shedowe19/routely/actions/runs/38072554976) auf `9340072f935c3282d77655ae8635bcd087a3042d` besteht mit **905 Tests/71 Klassen**, null Fehlern, Fehlschlägen oder Skips. Vollständiges Debug-Lint: **0 Fehler/54 Warnungen**. Debug- und unsignierter Release-Build einschließlich Release-Vital-Lint sowie alle **56 Python-Releaseguardtests** bestehen. 108 ausführbare Gradle-Tasks, alle ausgeführt, Buildzeit 3 Minuten 42 Sekunden. Die JUnit- und Lint-Artefakte wurden unabhängig gezählt. Keine signierte Veröffentlichung oder Geräteausführung.
+
+Der separate anonyme Entwicklungsabruf von DBF lieferte HTTP 200 mit Minutenverspätungen und Gleisabweichungen. Dies ist ein Feld-/Erreichbarkeitsbeleg zum Abrufzeitpunkt, kein systematischer Nachweis eines höheren Aktualitätsvorsprungs gegenüber Träwelling. Reale Fahrten, Dienstkapazität und Anzeige bei großer Schrift bleiben praktisch zu prüfen.
 
 ## Offene Fragen
 

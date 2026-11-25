@@ -32,10 +32,10 @@ Ein anderer Zugang zu demselben Transitous-Feed erweitert dessen Echtzeitabdecku
 ## Vertrag und Abgleich
 
 ```text
-GET https://dbf.finalrewind.org/<EVA>.json?version=3&no_related=1&past=1
+GET https://dbf.finalrewind.org/<EVA oder exakter Stationsname>.json?version=3&no_related=1&past=1
 ```
 
-Die dokumentierte JSON-Version 3 ist stabil. `no_related=1` ist zwingend: Ohne diese Einschränkung kann DBF Halte verwandter Bahnhöfe aufnehmen, während die JSON-Zeile selbst keine Stationskennung enthält. Die EVA stammt aus `station.identifiers.de_db_ibnr`; interne Träwelling-Stations-IDs sind keine EVA.
+Die dokumentierte JSON-Version 3 ist stabil. `no_related=1` ist zwingend: Ohne diese Einschränkung kann DBF Halte verwandter Bahnhöfe aufnehmen, während die JSON-Zeile selbst keine Stationskennung enthält. Bevorzugt stammt die EVA aus `station.identifiers.de_db_ibnr`; interne Träwelling-Stations-IDs sind keine EVA. Fehlt der IBNR in einer Antwort, verwendet Routely den exakten Träwelling-Stationsnamen als Pfadsegment. DBF löst diesen Namen serverseitig auf; `no_related=1` hält die Tafel stationslokal. Namen mit Pfadtrennzeichen, Steuerzeichen oder ohne Buchstaben werden verworfen. Liefert der Name keine passende Tafel, bleiben die Träwelling-Werte erhalten.
 
 `past=1` nimmt auch die vergangene Stunde auf; der Standard-Vorblick beträgt 180 Minuten. Bei verspäteten Fahrten wird der Fensterabgleich am belegten verzögerten Ereignis geprüft, sodass eine vor mehr als 20 Minuten geplante, jetzt aktuelle Fahrt nicht allein wegen ihrer Verspätung entfällt. DBF hält IRIS-Echtzeit laut geprüftem Quellcode selbst etwa 70 Sekunden im Cache. Der zusätzliche Clientcache kann deshalb keinen sekundengenauen Providerstand garantieren.
 
@@ -47,7 +47,7 @@ Die Tafel enthält nullable Minutenverspätungen, `platform`, `scheduledPlatform
 
 - Die Quelle ist standardmäßig aktiv und über **Zusätzliche Bahn-Livedaten** abschaltbar. Es wird ausschließlich die benötigte öffentliche Bahnhofstafel angefragt; Bearer-Token, Kontoinformationen und Gerätepositionen gehen nicht an DBF.
 - Der Prozess teilt Cache und laufende Abrufe zwischen Detailansicht und Begleitungsservice. Höchstens zehn Request-Starts in 60 Sekunden und einer je EVA in 60 Sekunden entsprechen der aktuellen Dienstvorgabe; auch fehlgeschlagene Starts zählen. Die Quote gilt je App-Prozess, keine flottenweite Kapazitätszusage.
-- Erfolgreiche Tafeln werden mindestens 60 Sekunden wiederverwendet. Fehlversuche und `Retry-After` begrenzen erneute Anfragen. Wenige zeitnahe Bahnhöfe und eine kurze Gesamtfrist begrenzen den Zusatzabruf; historische Fahrten, andere Verkehrsmittel, fehlende Kennungen und uneindeutige Treffer behalten Träwelling-Werte.
+- Erfolgreiche Tafeln werden mindestens 60 Sekunden wiederverwendet. Fehlversuche und `Retry-After` begrenzen erneute Anfragen. Wenige zeitnahe Bahnhöfe und eine kurze Gesamtfrist begrenzen den Zusatzabruf; historische Fahrten, andere Verkehrsmittel, fehlende Kennungen und uneindeutige Treffer behalten Träwelling-Werte. Fehlt nur der IBNR, greift der exakte Stationsname als Tafel-Schlüssel.
 - Zeiten, Gleise und Ausfälle erhalten getrennte Quell-/Abrufinformationen, ausschließlich wenn das jeweilige Feld übernommen wurde. Ein erfolgreicher HTTP-Abruf ohne passenden Wert erneuert keine beibehaltenen Fremdwerte.
 - Zusatzdaten werden nur lokal angezeigt und für die bestehende Begleitung verwendet. Sie lösen keinen Check-in-PUT aus. Manuelle Korrekturen und lokale GPS-Zeiten behalten ihre bisherige Priorität.
 - Der Änderungsmonitor behandelt einen bekannten Wechsel der jeweiligen Zeit-/Gleisquelle als neue Vergleichsbasis. Der Rückfall auf einen anders bezogenen Wert erzeugt keine scheinbare Verspätungsverbesserung, Gleisänderung oder Ausfallrücknahme. Neu bestätigte komplette Ausfälle bleiben meldbar.
@@ -65,12 +65,24 @@ GPS-Schätzungen stehen in der Timeline mit `≈`, GPS-Beobachtungen mit einem G
 
 Vorhandenes OkHttp, Gson und Coroutines; keine zusätzliche Android-Bibliothek, kein DB-Zugangsspeicher und kein mitgelieferter Proxy. DBF ist ein öffentlich betriebener Dienst mit begrenzter Kapazität; sein Quellcode ermöglicht einen späteren eigenen Betrieb. Die Softwarelizenz beschreibt den Dienstcode und ist kein pauschaler Lizenznachweis für alle zugrunde liegenden Bahndaten.
 
+## Validierung
+
+Der [CI-Lauf 38072554976](https://github.com/shedowe19/routely/actions/runs/38072554976) auf Codecommit `9340072f935c3282d77655ae8635bcd087a3042d` besteht: **905 Tests in 71 Klassen**, keine Fehler, Fehlschläge oder übersprungenen Tests; vollständiges Debug-Lint **0 Fehler / 54 Warnungen**, Debug-APK und unsignierte Release-APK einschließlich Release-Vital-Lint. Alle 108 ausführbaren Gradle-Tasks liefen in 3 Minuten 42 Sekunden. Die unveränderten Python-Releaseguards bestanden mit 56 Tests. JUnit- und Lint-Artefakte wurden unabhängig ausgewertet. Es wurde kein signierter Release veröffentlicht oder physisches Android-Gerät geprüft.
+
+Die 66 neuen Regressionen betreffen JSON-Vertrag und echte öffentliche Fixture, Zug-/Besuchsabgleich einschließlich verspäteter Mitternachtsfahrten, Cache/Quoten/HTTP-Grenzen, getrennte Feldherkunft, Sitzung und konkurrierende Statuskorrektur sowie Quellenwechsel im Änderungsmonitor. Details und Prüfbefehle stehen unter [Tests](../entwicklung/tests.md).
+
 ## Offene Fragen
 
 - TODO: Neue Quelle auf echten Fahrten mit Gleiswechsel, Ausfall, Mitternacht und Rücknahmen mit Träwelling vergleichen. Eine einzelne erfolgreiche Tafel beweist weder Vollständigkeit noch einen festen Aktualitätsvorsprung.
 - TODO: Abdeckung und Belastung des öffentlichen Dienstes bei wachsender Zahl von Installationen bewerten; bei Bedarf die quelloffene Software selbst betreiben.
 - Unklar: Tatsächliches Produktionsalter der Träwelling-/IRIS-Prognosen; Client-Abrufzeit ist kein Provider-Aktualitätsbeleg.
-- TODO: Möglichen Datenverlust in der vorhandenen Stopover-Duplikatauswahl gesondert prüfen; aktuell bewertet sie nicht alle Echtzeitfelder.
+- Der vermutete Datenverlust in der Stopover-Duplikatauswahl wurde am 03.11.2026 bestätigt und korrigiert: Die bevorzugte Zeile konnte ergänzende Istzeiten, Echtzeitgleise, einen bekannten Ausfallwert sowie UUID und Stationsmetadaten der anderen Zeile verwerfen. `StopoverDeduplicationTest` zeigte vor der Korrektur drei Fehlschläge in sechs Fällen. Der korrigierte Merge ergänzt fehlende Felder nur bei bereits nachgewiesener gleicher Station und gleichen Planmarkern; verschiedene vorhandene Halt-UUIDs bleiben getrennt. Leere oder nur aus Leerraum bestehende Gleise gelten bei Auswahl und Merge wie in der UI als fehlend. Quellenmetadaten bleiben beim genau ausgewählten Echtzeitwert, bekannte widersprüchliche Werte behalten die bisherige Priorität. Zwei ergänzende Regressionen prüfen Stationsmetadaten und leere Gleise; der abschließende ausgeführte Prüfnachweis steht unter [Tests](../entwicklung/tests.md).
+
+## Quellenabgleich vom 03.11.2026
+
+Die aktuelle [DBF-Anbieterbeschreibung](https://dbf.finalrewind.org/) dokumentiert weiterhin die stabile JSON-Version 3 und begrenzt die Nutzung auf zehn Anfragen pro Minute sowie eine Anfrage je Station und Minute. Sie nennt keine Verfügbarkeitsgarantie. Die Limits im Client sind prozessweit umgesetzt; daraus folgt keine flottenweite Kapazitätszusage für viele Installationen. Ein eigener Betrieb oder eine Abstimmung mit dem Betreiber bleibt bei größerem Einsatz zu prüfen.
+
+`DbfBoard.fetchedAt` und `StopRealtimeInfo.fetchedAtMillis` belegen den erfolgreichen Clientabruf. Das verwendete v3-Schema liefert keinen verlässlichen Prognose-Änderungszeitpunkt, keine eindeutige Datums-/Stationsbindung in jedem einzelnen Row und keine hinreichenden separaten Teilausfallinformationen. Diese Daten werden deshalb nicht erfunden. Die aktuelle [Träwelling-Erklärung zu Transitous](https://help.traewelling.de/features/timetable/transitous/) beschreibt ebenfalls eine gemeinschaftliche Aggregation ohne vollständige Linien-/Stationsabdeckung. Die Frage, welche Quelle auf einer konkreten Fahrt tatsächlich früher oder vollständiger ist, bleibt nur mit zeitgleichen Vergleichsaufzeichnungen beantwortbar.
 
 ## Quellen
 
